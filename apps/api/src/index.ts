@@ -20,6 +20,9 @@ import supportRoutes from './routes/support.routes';
 
 const app = express();
 
+// Trust reverse proxy (Render / Railway / Fly.io) for rate limiting and client IP
+app.set('trust proxy', 1);
+
 // Security Headers & CORS Allowlist
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(

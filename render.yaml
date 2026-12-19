@@ -1,0 +1,67 @@
+# Render Blueprint for Akanksha Agree Tech (AAT)
+# Deploys PostgreSQL DB + Express API (free tier compatible).
+# After deploying, copy the API service URL and set in Vercel:
+#   VITE_API_BASE_URL = https://<your-api-service>.onrender.com/api/v1
+#
+# Also update CORS_ORIGINS below to match your exact Vercel URL.
+
+databases:
+  - name: aat-postgres
+    plan: free
+    databaseName: aat_prod
+    user: aat_user
+
+services:
+  - type: web
+    name: aat-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    dockerCommand: node apps/api/dist/src/index.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: DATABASE_TYPE
+        value: postgres
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aat-postgres
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "https://aat-mvp.vercel.app,http://localhost:3000"
+      - key: DEV_OTP_AUTO_APPROVE
+        value: "false"
+      - key: UPLOAD_DIR
+        value: "/app/uploads"
+
+  # Optional background worker (requires Render Starter plan or higher;
+  # uncomment when upgrading — core API features work without it):
+  # - type: worker
+  #   name: aat-worker
+  #   runtime: docker
+  #   plan: starter
+  #   dockerfilePath: ./Dockerfile
+  #   dockerCommand: node apps/worker/dist/index.js
+  #   envVars:
+  #     - key: NODE_ENV
+  #       value: production
+  #     - key: DATABASE_TYPE
+  #       value: postgres
+  #     - key: DATABASE_SSL
+  #       value: "true"
+  #     - key: DATABASE_URL
+  #       fromDatabase:
+  #         name: aat-postgres
+  #         property: connectionString
+  #     - key: JWT_SECRET
+  #       fromService:
+  #         type: web
+  #         name: aat-api
+  #         envVarKey: JWT_SECRET
