@@ -4,10 +4,17 @@ export function generateCorrelationId(): string {
   return `aat-${uuidv4().substring(0, 8)}`;
 }
 
-const SENSITIVE_KEYS = ['otp', 'password', 'token', 'authorization', 'secret', 'challenge_hash'];
+const SENSITIVE_KEYS = ['otp', 'password', 'token', 'authorization', 'secret', 'challenge_hash', 'completion_otp_hash'];
+const PHONE_REGEX = /(\+?91[-\s]?)?([6-9]\d{2})\d{4}(\d{3})/g;
+
+export function redactMessagePhones(message: string): string {
+  if (!message) return message;
+  return message.replace(PHONE_REGEX, (_match, prefix = '', start, end) => `${prefix}${start}****${end}`);
+}
 
 export function redactSensitiveData(data: any): any {
   if (data === null || data === undefined) return data;
+  if (typeof data === 'string') return redactMessagePhones(data);
   if (typeof data !== 'object') return data;
 
   if (Array.isArray(data)) {
@@ -23,6 +30,8 @@ export function redactSensitiveData(data: any): any {
       result[key] = value.slice(0, 3) + '****' + value.slice(-3);
     } else if (typeof value === 'object' && value !== null) {
       result[key] = redactSensitiveData(value);
+    } else if (typeof value === 'string') {
+      result[key] = redactMessagePhones(value);
     } else {
       result[key] = value;
     }
@@ -44,7 +53,7 @@ export const logger = {
     const payload = {
       timestamp: new Date().toISOString(),
       level: 'INFO',
-      message,
+      message: redactMessagePhones(message),
       ...(context ? redactSensitiveData(context) : {}),
     };
     console.log(JSON.stringify(payload));
@@ -53,7 +62,7 @@ export const logger = {
     const payload = {
       timestamp: new Date().toISOString(),
       level: 'WARN',
-      message,
+      message: redactMessagePhones(message),
       ...(context ? redactSensitiveData(context) : {}),
     };
     console.warn(JSON.stringify(payload));
@@ -62,8 +71,8 @@ export const logger = {
     const payload = {
       timestamp: new Date().toISOString(),
       level: 'ERROR',
-      message,
-      error: error instanceof Error ? { message: error.message, stack: error.stack } : error,
+      message: redactMessagePhones(message),
+      error: error instanceof Error ? { message: redactMessagePhones(error.message), stack: error.stack } : redactSensitiveData(error),
       ...(context ? redactSensitiveData(context) : {}),
     };
     console.error(JSON.stringify(payload));

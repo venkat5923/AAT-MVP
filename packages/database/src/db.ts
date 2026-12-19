@@ -1,4 +1,3 @@
-import initSqlJs, { Database } from 'sql.js';
 import { Pool } from 'pg';
 import path from 'path';
 import fs from 'fs';
@@ -14,107 +13,123 @@ export interface DatabaseClient {
   isPostgres(): boolean;
 }
 
-class SqlJsDatabaseClient implements DatabaseClient {
-  private db!: Database;
+interface NodeSqliteStatement {
+  all(...params: any[]): any[];
+  get(...params: any[]): any;
+  run(...params: any[]): { changes: number | bigint; lastInsertRowid: number | bigint };
+}
+
+interface NodeSqliteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): NodeSqliteStatement;
+  close(): void;
+}
+
+function normalizeParam(val: any): any {
+  if (val === undefined) return null;
+  if (typeof val === 'boolean') return val ? 1 : 0;
+  return val;
+}
+
+class NodeSqliteDatabaseClient implements DatabaseClient {
+  private db: NodeSqliteDatabase;
   private filePath: string;
-  private initPromise: Promise<void>;
+  private txChain: Promise<void> = Promise.resolve();
 
   constructor(filePath: string) {
     this.filePath = path.isAbsolute(filePath) ? filePath : path.resolve(process.cwd(), filePath);
-    this.initPromise = this.init();
-  }
-
-  private async init(): Promise<void> {
-    const SQL = await initSqlJs();
     const dir = path.dirname(this.filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    if (fs.existsSync(this.filePath)) {
-      const fileBuffer = fs.readFileSync(this.filePath);
-      this.db = new SQL.Database(fileBuffer);
-    } else {
-      this.db = new SQL.Database();
-      this.persist();
-    }
-  }
-
-  private inTransaction = false;
-
-  private persist(): void {
-    if (this.inTransaction) return;
-    try {
-      const data = this.db.export();
-      const buffer = Buffer.from(data);
-      fs.writeFileSync(this.filePath, buffer);
-    } catch (err) {
-      logger.error('Failed to persist SQLite database to disk', err);
-    }
+    // Node 22.5+/24 built-in SQLite engine: WAL mode, cross-process safe, zero native compile
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { DatabaseSync } = require('node:sqlite');
+    this.db = new DatabaseSync(this.filePath);
+    this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA synchronous = NORMAL;');
+    this.db.exec('PRAGMA busy_timeout = 5000;');
+    this.db.exec('PRAGMA foreign_keys = ON;');
   }
 
   async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-    await this.initPromise;
     try {
       const stmt = this.db.prepare(sql);
-      stmt.bind(params);
-      const results: T[] = [];
-      while (stmt.step()) {
-        results.push(stmt.getAsObject() as T);
-      }
-      stmt.free();
-      return results;
+      const rows = stmt.all(...params.map(normalizeParam));
+      return rows.map(r => ({ ...r })) as T[];
     } catch (err: any) {
-      throw new Error(`SQL query failed: ${err.message} in "${sql}"`);
+      logger.error('SQLite query error', err, { sql: sql.slice(0, 200) });
+      throw new Error('Database query failed');
     }
   }
 
   async queryOne<T = any>(sql: string, params: any[] = []): Promise<T | null> {
-    const rows = await this.query<T>(sql, params);
-    return rows.length > 0 ? rows[0] : null;
-  }
-
-  async execute(sql: string, params: any[] = []): Promise<{ changes: number; lastInsertRowid?: number | string }> {
-    await this.initPromise;
     try {
-      this.db.run(sql, params);
-      if (!this.inTransaction) {
-        this.persist();
-      }
-      const changesRes = this.db.exec('SELECT changes() as changes, last_insert_rowid() as id');
-      const changes = (changesRes[0]?.values[0]?.[0] as number) || 1;
-      const lastInsertRowid = changesRes[0]?.values[0]?.[1] as number;
-      return { changes, lastInsertRowid };
+      const stmt = this.db.prepare(sql);
+      const row = stmt.get(...params.map(normalizeParam));
+      return row ? ({ ...row } as T) : null;
     } catch (err: any) {
-      throw new Error(`SQL execute failed: ${err.message} in "${sql}"`);
+      logger.error('SQLite queryOne error', err, { sql: sql.slice(0, 200) });
+      throw new Error('Database query failed');
     }
   }
 
-  async transaction<T>(callback: (client: DatabaseClient) => Promise<T> | T): Promise<T> {
-    await this.initPromise;
-    this.inTransaction = true;
-    this.db.exec('BEGIN TRANSACTION;');
+  async execute(sql: string, params: any[] = []): Promise<{ changes: number; lastInsertRowid?: number | string }> {
     try {
-      const result = await callback(this);
-      this.db.exec('COMMIT;');
-      this.inTransaction = false;
-      this.persist();
-      return result;
+      const stmt = this.db.prepare(sql);
+      const res = stmt.run(...params.map(normalizeParam));
+      return {
+        changes: Number(res.changes ?? 0),
+        lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : undefined,
+      };
     } catch (err: any) {
-      try {
-        this.db.exec('ROLLBACK;');
-      } catch {
-        // transaction may already have been rolled back
-      }
-      this.inTransaction = false;
+      logger.error('SQLite execute error', err, { sql: sql.slice(0, 200) });
       throw err;
     }
   }
 
+  async transaction<T>(callback: (client: DatabaseClient) => Promise<T> | T): Promise<T> {
+    // Serialize async transactions on the single SQLite connection to prevent interleaved BEGIN/COMMIT
+    const previous = this.txChain;
+    let release!: () => void;
+    this.txChain = new Promise<void>(resolve => {
+      release = resolve;
+    });
+
+    await previous;
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      const scoped: DatabaseClient = {
+        query: (sql, params) => this.query(sql, params),
+        queryOne: (sql, params) => this.queryOne(sql, params),
+        execute: (sql, params) => this.execute(sql, params),
+        transaction: () => {
+          throw new Error('Nested transactions are not supported');
+        },
+        close: async () => {},
+        isPostgres: () => false,
+      };
+      const result = await callback(scoped);
+      this.db.exec('COMMIT;');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK;');
+      } catch {
+        // Already rolled back
+      }
+      throw err;
+    } finally {
+      release();
+    }
+  }
+
   async close(): Promise<void> {
-    if (this.db) {
-      this.persist();
+    try {
       this.db.close();
+    } catch {
+      // ignore close errors
     }
   }
 
@@ -126,13 +141,41 @@ class SqlJsDatabaseClient implements DatabaseClient {
 class PostgresDatabaseClient implements DatabaseClient {
   private pool: Pool;
 
-  constructor(connectionString: string) {
-    this.pool = new Pool({ connectionString });
+  constructor(connectionString: string, ssl: boolean) {
+    this.pool = new Pool({
+      connectionString,
+      ssl: ssl ? { rejectUnauthorized: false } : undefined,
+      max: 15,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000,
+    });
+    this.pool.on('error', err => {
+      logger.error('Unexpected PostgreSQL pool error', err);
+    });
   }
 
   private convertPlaceholders(sql: string): string {
+    // Convert ? placeholders outside single-quoted SQL string literals
+    let out = '';
     let index = 1;
-    return sql.replace(/\?/g, () => `$${index++}`);
+    let inSingleQuote = false;
+    for (let i = 0; i < sql.length; i++) {
+      const ch = sql[i];
+      if (ch === "'") {
+        if (inSingleQuote && sql[i + 1] === "'") {
+          out += "''";
+          i++;
+          continue;
+        }
+        inSingleQuote = !inSingleQuote;
+        out += ch;
+      } else if (ch === '?' && !inSingleQuote) {
+        out += `$${index++}`;
+      } else {
+        out += ch;
+      }
+    }
+    return out;
   }
 
   async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
@@ -172,7 +215,7 @@ class PostgresDatabaseClient implements DatabaseClient {
           return { changes: res.rowCount || 0 };
         },
         transaction: () => {
-          throw new Error('Nested transactions not supported');
+          throw new Error('Nested transactions are not supported');
         },
         close: async () => {},
         isPostgres: () => true,
@@ -203,11 +246,18 @@ export function getDatabase(): DatabaseClient {
   if (!dbInstance) {
     if (config.database.type === 'postgres' && config.database.url) {
       logger.info('Initializing PostgreSQL connection pool');
-      dbInstance = new PostgresDatabaseClient(config.database.url);
+      dbInstance = new PostgresDatabaseClient(config.database.url, config.database.ssl);
     } else {
-      logger.info('Initializing WebAssembly SQLite database engine', { file: config.database.file });
-      dbInstance = new SqlJsDatabaseClient(config.database.file);
+      logger.info('Initializing Node SQLite database engine (WAL + FK enabled)', { file: config.database.file });
+      dbInstance = new NodeSqliteDatabaseClient(config.database.file);
     }
   }
   return dbInstance;
+}
+
+export async function closeDatabase(): Promise<void> {
+  if (dbInstance) {
+    await dbInstance.close();
+    dbInstance = null;
+  }
 }

@@ -1,79 +1,84 @@
-# Akanksha Agree Tech (AAT) — MVP & Vertical Slice
+# Akanksha Agree Tech (AAT) — Full-Stack Responsive Platform
 
-**Agricultural Mechanization Marketplace Platform**  
-Operating across **61 Reference Districts** in Andhra Pradesh & Telangana.
-
----
-
-## 🌾 Overview
-Akanksha Agree Tech (AAT) connects farmers with verified tractor equipment providers, supervised by operations staff:
-$$\text{Farmer Request} \longrightarrow \text{Provider Matching} \longrightarrow \text{Itemized Quote} \longrightarrow \text{Ops Price Review} \longrightarrow \text{Quotation Selection} \longrightarrow \text{Confirmed Booking} \longrightarrow \text{Trip Tracking} \longrightarrow \text{Completion OTP}$$
+**Agricultural Mechanization, Drip Irrigation & Agri Inputs Marketplace**  
+Serving **61 Reference Districts** across Andhra Pradesh & Telangana on **mobile, tablet, and desktop**.
 
 ---
 
-## 🚀 Quick Start (Runs Out of the Box)
+## Overview
+
+Akanksha Agree Tech (AAT) connects farmers with verified tractor, drone, and heavy-machinery providers, backed by operations price-review gating, an agri inputs store, drip irrigation surveys, wallet payments, and agronomist support:
+
+- **Marketplace Flow:** Farmer Request -> Idempotent Provider Matching -> Itemized Quotation -> Ops Price Review (Approve/Reject) -> Atomic Selection -> Trip Tracking -> Completion OTP Verification
+- **Direct Booking Flow:** Crop/Equipment Selection -> Schedule & Coupon (`KISAN20`) -> Payment (`UPI`, `Wallet`, `Card`, `NetBanking`, `Cash`) -> Live Tracking & Chat -> Completion OTP
+- **Agri Store & Drip Irrigation:** Catalog filtering (including `Pipes & Fittings`), persistent Cart, Order history, and Free Field Survey requests
+- **Partner & Operations:** Provider Portal (availability, invitations, quotes, trip updates, OTP close) & Operations/Admin Hub (real KPIs, revenue chart, price review queue, staff queue, KYC, catalog, district status, audit log)
+
+---
+
+## Quick Start
 
 ### 1. Requirements
-* Node.js v18+ (tested and verified on Node.js v24 on Windows)
-* npm v9+
+- **Node.js v22.5+ / v24+** (uses built-in `node:sqlite` in WAL mode with foreign keys enabled — zero native compilation needed; PostgreSQL supported for production via `DATABASE_URL`)
+- **npm v9+**
 
-### 2. Install & Build
+### 2. Install, Build & Migrate
 ```bash
 npm install
 npm run build
+npm run migrate
+npm run seed
 ```
 
-### 3. Run Automated End-to-End Tests
-Exercises all 12 stages of the vertical slice (seeding $\rightarrow$ matching $\rightarrow$ quotation submission $\rightarrow$ ops price review $\rightarrow$ quotation selection $\rightarrow$ completion OTP verification):
-```bash
-npm test
-```
-
-### 4. Start Development Servers
-Runs the API server (Port 4000), Outbox Worker, and React Frontend (Port 3000) concurrently:
+### 3. Run Development Servers
+Runs the Express API (`:4000`), Transactional Outbox Worker, and responsive React + Vite Web App (`:3000`) concurrently:
 ```bash
 npm run dev
 ```
+Open **`http://localhost:3000`**
 
-Visit the web application at: **`http://localhost:3000`**
+### 4. Automated Tests
+```bash
+# Integration E2E tests (61 districts, matching, IDOR guards, atomic booking, OTP close)
+npm test
+
+# Live HTTP API QA suite (run while API server is running on port 4000)
+npm run test:qa
+```
 
 ---
 
-## 👥 Deterministic Test Personas
+## Demo Test Accounts (Local Dev OTP: `123456`)
 
-The database is pre-seeded with deterministic accounts (use test OTP: `123456`):
-
-| Persona | Name | Mobile Phone | Role / Scope |
+| Persona | Name | Mobile Phone | Role |
 | :--- | :--- | :--- | :--- |
-| **Farmer** | Ramesh Reddy | `+919876543210` | Owns 2 farms in Guntur & Amaravati |
-| **Provider 1** | Siva Kumar Agri Mechanization | `+919876543211` | Mahindra 575 DI (45 HP) w/ Rotavator (Radius: 30 km) |
-| **Provider 2** | Krishna Krishi Implements | `+919876543212` | John Deere 5050D (50 HP) w/ Cultivator (Radius: 35 km) |
-| **Operations Staff** | Vijayawada Ops Hub | `+919876543213` | Reviews and clears quotes before farmer visibility |
-| **Platform Admin** | System Admin | `+919876543214` | Global catalog & district administration |
+| **Farmer** | Bhanu Kapa | `+919876543210` | 2 farms in Nellore, seeded wallet (`₹2,450`) & bookings |
+| **Provider (Tractor)** | Kapa Nani Agri Mechanization | `+919876543211` | Mahindra 575 DI (45 HP) w/ Rotavator |
+| **Provider (Drone)** | Bhanu Naidu Drone Agri Services | `+919876543212` | DJI Agras T40 Spraying Drone |
+| **Operations Staff** | Ops Hub | `+919876543213` | Price review queue & staff queue |
+| **Platform Admin** | System Admin | `+919876543214` | Full ops, KYC, catalog & district controls |
 
 ---
 
-## 🏛️ System Architecture
+## Architecture
 
-* **Modular Monolith**:
-  * `apps/api`: Express.js REST API under `/api/v1` with correlation IDs and structured logs.
-  * `apps/worker`: Transactional outbox event processor with retry & dead-letter tracking.
-  * `apps/web`: React + Vite web client tailored for high-contrast daylight legibility.
-  * `packages/contracts`: Shared TypeScript types, DTOs, and lifecycle states.
-  * `packages/database`: Dual adapter (Pure WebAssembly SQLite for zero-config local run, PostgreSQL for staging/prod).
-  * `packages/domain`: Matching engine, price calculator, atomic row-locked selection, and OTP verifier.
-  * `packages/observability`: Correlation IDs and sensitive-data redaction.
-* **Database Model (25 Tables)**:
-  * Complete relational schema covering users, roles, sessions, consents, farms, providers, tractor services, service fields, 61 AP/TG districts, requests, invitations, quotations, quotation lines, price reviews, bookings, status history, audit events, outbox events, and notification intents.
-* **30 Design Anti-Patterns Strictly Avoided**:
-  * No harsh gradients, no purple/black glow, no neon or washed-out pastels.
-  * No fake testimonials, no generic 3-tier pricing, no decorative emojis.
-  * Genuine skeleton loaders during matching and data fetching.
-  * High-contrast daylight readability suitable for field operations.
-  * Authentic Terms of Service and Farmer Privacy Policies.
+- `apps/api` — Express REST API (`/api/v1`) with Helmet, CORS allowlist, rate limiting, Zod validation, JWT + refresh token rotation, session revocation, Multer image uploads, Open-Meteo weather proxy
+- `apps/worker` — Transactional outbox processor with optimistic row claiming, dead-letter tracking, notification dispatcher (masked phones), and offer/quotation expiry sweeper
+- `apps/web` — Responsive React 18 + React Router + Vite web app (desktop sidebar, tablet rail, mobile bottom tab bar, EN/TE bilingual UI, real API client with zero silent mocks)
+- `packages/config` — Centralized validated env & absolute path resolution
+- `packages/contracts` — Shared TypeScript DTOs, lifecycle transitions & `DomainError`
+- `packages/database` — Dual adapter (`node:sqlite` WAL + `pg` PostgreSQL), 44 tables + 16 indexes, idempotent seeding
+- `packages/domain` — Matching engine, pricing, atomic quotation selection, OTP crypto (salted HMAC + AES-256-GCM owner copy), transition guards
+- `packages/observability` — Correlation IDs and phone/secret redaction in structured logs
 
 ---
 
-## 📖 API Documentation
-OpenAPI 3.0 specification is available at `docs/openapi/openapi.json`.
-Health check endpoint: `GET http://localhost:4000/health`.
+## Environment Variables
+
+Copy `.env.example` to `.env`. In production (`NODE_ENV=production`):
+- `JWT_SECRET` must be a strong secret (`>= 32` characters)
+- `DEV_OTP_AUTO_APPROVE` is automatically disabled
+- Set `DATABASE_TYPE=postgres` and `DATABASE_URL` for PostgreSQL
+- Set `CORS_ORIGINS` and `VITE_API_BASE_URL` for deployed domains
+
+Health check: `GET http://localhost:4000/health`

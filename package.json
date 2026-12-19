@@ -2,7 +2,7 @@
   "name": "aat-mvp-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "Akanksha Agree Tech (AAT) - Backend Foundation and Tractor Vertical Slice MVP",
+  "description": "Akanksha Agree Tech (AAT) - Full-Stack Responsive Agricultural Mechanization Platform",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -12,9 +12,15 @@
     "dev:api": "npm --workspace=apps/api run dev",
     "dev:web": "npm --workspace=apps/web run dev",
     "dev:worker": "npm --workspace=apps/worker run dev",
-    "build": "npm --workspace=packages/database run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build && npm --workspace=apps/worker run build",
+    "build:packages": "npm --workspace=packages/config run build && npm --workspace=packages/contracts run build && npm --workspace=packages/observability run build && npm --workspace=packages/database run build && npm --workspace=packages/domain run build",
+    "build:api": "npm --workspace=apps/api run build",
+    "build:worker": "npm --workspace=apps/worker run build",
+    "build:web": "npm --workspace=apps/web run build",
+    "build": "npm run build:packages && npm run build:api && npm run build:worker && npm run build:web",
+    "migrate": "npm --workspace=packages/database run migrate",
     "seed": "npm --workspace=packages/database run seed",
-    "test": "npm --workspace=apps/api run test"
+    "test": "npm --workspace=apps/api run test",
+    "test:qa": "npm --workspace=apps/api run test:qa"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

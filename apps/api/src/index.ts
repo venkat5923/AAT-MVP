@@ -1,76 +1,129 @@
-import express from 'express';
+import express, { Request, Response } from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import { config } from '@aat/config';
+import { getDatabase, closeDatabase, runMigrations, seedDatabase } from '@aat/database';
 import { logger } from '@aat/observability';
-import { getDatabase, runMigrations, seedDatabase } from '@aat/database';
 import { correlationMiddleware } from './middleware/correlation';
 import { authMiddleware } from './middleware/auth';
 import { errorMiddleware } from './middleware/error';
 
-import { authRouter } from './routes/auth.routes';
-import { catalogRouter } from './routes/catalog.routes';
-import { farmerRouter } from './routes/farmer.routes';
-import { providerRouter } from './routes/provider.routes';
-import { operationsRouter } from './routes/operations.routes';
-import { bookingRouter } from './routes/booking.routes';
+import authRoutes from './routes/auth.routes';
+import catalogRoutes from './routes/catalog.routes';
+import farmerRoutes from './routes/farmer.routes';
+import providerRoutes from './routes/provider.routes';
+import operationsRoutes from './routes/operations.routes';
+import bookingRoutes from './routes/booking.routes';
+import commerceRoutes from './routes/commerce.routes';
+import supportRoutes from './routes/support.routes';
 
-export const app = express();
+const app = express();
 
-// Base Middleware
-app.use(cors());
-app.use(express.json());
+// Security Headers & CORS Allowlist
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || !config.isProduction || config.corsOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('CORS origin not allowed'));
+      }
+    },
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '1mb' }));
 app.use(correlationMiddleware);
+
+// Global Rate Limit
+app.use(
+  '/api/',
+  rateLimit({
+    windowMs: 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+  })
+);
+
 app.use(authMiddleware);
 
-// Health Check Endpoint (Phase 0 Task 6)
-app.get('/health', async (req, res) => {
+// Uploaded images (validated & isolated dir)
+app.use('/uploads', express.static(config.uploadDir));
+
+// Health Check Endpoint
+app.get('/health', async (req: Request, res: Response) => {
   try {
     const db = getDatabase();
-    const result = await db.queryOne('SELECT 1 as healthy');
-    res.json({
+    await db.query('SELECT 1 as healthy');
+    res.status(200).json({
       status: 'UP',
       service: 'aat-api',
       environment: config.nodeEnv,
       timestamp: new Date().toISOString(),
-      database: result && result.healthy === 1 ? 'CONNECTED' : 'UNKNOWN',
+      database: db.isPostgres() ? 'postgresql' : 'sqlite-wal',
       correlationId: req.correlationId,
     });
-  } catch (err: any) {
+  } catch (err) {
+    logger.error('Health check database failure', err, { correlationId: req.correlationId });
     res.status(503).json({
       status: 'DOWN',
       service: 'aat-api',
-      error: err.message,
+      database: 'DISCONNECTED',
       correlationId: req.correlationId,
     });
   }
 });
 
-// Mount /api/v1 Routes
-const v1Router = express.Router();
-v1Router.use('/auth', authRouter);
-v1Router.use('/', catalogRouter);
-v1Router.use('/', farmerRouter);
-v1Router.use('/provider', providerRouter);
-v1Router.use('/operations', operationsRouter);
-v1Router.use('/', bookingRouter);
+// Mount API v1 routes
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1', catalogRoutes);
+app.use('/api/v1', farmerRoutes);
+app.use('/api/v1/provider', providerRoutes);
+app.use('/api/v1/operations', operationsRoutes);
+app.use('/api/v1', bookingRoutes);
+app.use('/api/v1', commerceRoutes);
+app.use('/api/v1', supportRoutes);
 
-app.use('/api/v1', v1Router);
+// 404 Handler
+app.use((req: Request, res: Response) => {
+  res.status(404).json({
+    error: {
+      code: 'ROUTE_NOT_FOUND',
+      message: `Cannot ${req.method} ${req.url}`,
+      details: [],
+      correlationId: req.correlationId,
+    },
+  });
+});
 
-// Global Error Handler
+// Error Handling Middleware
 app.use(errorMiddleware);
 
-// Startup Routine
-export async function startServer() {
+async function startServer() {
   const db = getDatabase();
   await runMigrations(db);
   await seedDatabase(db);
 
-  app.listen(config.port, '0.0.0.0', () => {
+  const server = app.listen(config.port, () => {
     logger.info(`Akanksha Agree Tech (AAT) API server running on port ${config.port}`, {
       port: config.port,
       environment: config.nodeEnv,
+      dbEngine: db.isPostgres() ? 'postgres' : 'sqlite-wal',
     });
   });
+
+  const shutdown = async (signal: string) => {
+    logger.info(`Received ${signal}, shutting down API gracefully...`);
+    server.close(async () => {
+      await closeDatabase();
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 if (require.main === module) {
@@ -79,3 +132,5 @@ if (require.main === module) {
     process.exit(1);
   });
 }
+
+export default app;

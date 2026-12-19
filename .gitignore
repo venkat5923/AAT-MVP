@@ -13,8 +13,11 @@ build/
 *.sqlite
 *.sqlite3
 *.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 *.db
 *.db-journal
+uploads/
 
 # Environment Variables
 .env

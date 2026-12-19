@@ -2,7 +2,7 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|health|uploads/).*)",
       "destination": "/index.html"
     }
   ]
