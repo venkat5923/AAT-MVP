@@ -290,8 +290,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     'సర్వర్ తాత్కాలికంగా అందుబాటులో లేదు. దయచేసి పోర్ట్ 4000 సర్వర్ నడుస్తోందో తనిఖీ చేయండి.'
                   )
                 : t(
-                    'Backend API is not connected on this deployment. Set VITE_API_BASE_URL to your deployed backend server URL.',
-                    'ఈ డిప్లాయ్‌మెంట్‌కు బ్యాకెండ్ API కనెక్ట్ కాలేదు. VITE_API_BASE_URL సెట్టింగ్ తనిఖీ చేయండి.'
+                    'Waking up the backend server… retrying automatically (Render free tier takes ~30–50s after idle).',
+                    'బ్యాకెండ్ సర్వర్ ప్రారంభమవుతోంది… దయచేసి కొన్ని సెకన్లు వేచి ఉండండి.'
                   )}
             </span>
           </div>

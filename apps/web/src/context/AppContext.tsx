@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, getStoredToken, setAuthExpiredHandler, setStoredTokens } from '../api';
+import { api, getStoredToken, setAuthExpiredHandler, setBackendStatusHandler, setStoredTokens } from '../api';
 import {
   AuthUser,
   BookingDraft,
@@ -250,6 +250,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNotifications([]);
       setUnreadCount(0);
     });
+    setBackendStatusHandler(healthy => setBackendHealthy(healthy));
 
     (async () => {
       try {
@@ -269,6 +270,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
     })();
   }, [refreshUser]);
+
+  // Auto-retry health check if backend was waking up (e.g. Render free-tier cold start)
+  useEffect(() => {
+    if (backendHealthy) return;
+    const timer = setInterval(() => {
+      api.health().then(() => setBackendHealthy(true)).catch(() => null);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [backendHealthy]);
 
   const cartCount = cartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
 

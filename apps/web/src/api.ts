@@ -20,9 +20,14 @@ export class ApiError extends Error {
 
 let refreshPromise: Promise<string | null> | null = null;
 let onAuthExpired: (() => void) | null = null;
+let onBackendStatus: ((healthy: boolean) => void) | null = null;
 
 export function setAuthExpiredHandler(cb: () => void) {
   onAuthExpired = cb;
+}
+
+export function setBackendStatusHandler(cb: (healthy: boolean) => void) {
+  onBackendStatus = cb;
 }
 
 export function getStoredToken(): string | null {
@@ -90,6 +95,12 @@ async function request<T = any>(path: string, options: RequestInit = {}, retry =
     throw new ApiError(0, 'NETWORK_ERROR', 'Unable to reach the server. Please check your connection.');
   }
 
+  // Any valid JSON response from the backend proves the server is up
+  const contentTypeCheck = res.headers.get('content-type') || '';
+  if (contentTypeCheck.includes('application/json') && onBackendStatus) {
+    onBackendStatus(true);
+  }
+
   if (res.status === 401 && retry && !path.startsWith('/auth/otp') && path !== '/auth/refresh') {
     const newToken = await tryRefreshToken();
     if (newToken) {
@@ -115,14 +126,16 @@ async function request<T = any>(path: string, options: RequestInit = {}, retry =
 export const api = {
   // Health (derived from API_BASE origin so deployed VITE_API_BASE_URL works cleanly)
   async health(): Promise<{ status: string; database: string }> {
-    const healthUrl = /^https?:\/\//i.test(API_BASE)
-      ? `${API_BASE.replace(/\/api\/v1\/?$/, '')}/health`
+    const cleanBase = String(API_BASE || '').trim();
+    const healthUrl = /^https?:\/\//i.test(cleanBase)
+      ? `${cleanBase.replace(/\/api\/v1\/?$/, '')}/health`
       : '/health';
     const res = await fetch(healthUrl);
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok || !contentType.includes('application/json')) {
       throw new ApiError(res.status, 'HEALTH_DOWN', 'API health check failed');
     }
+    if (onBackendStatus) onBackendStatus(true);
     return res.json();
   },
 
