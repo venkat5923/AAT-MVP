@@ -14,12 +14,14 @@ export function HomePage() {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<{ equipment: any[]; products: any[]; crops: any[] } | null>(null);
   const [weather, setWeather] = useState<any>(null);
+  const [weatherFailed, setWeatherFailed] = useState(false);
   const [recentBookings, setRecentBookings] = useState<any[]>([]);
 
   useEffect(() => {
+    setWeatherFailed(false);
     api.getWeather(14.4426, 79.9865, user?.districtName ? `${user.districtName}, ${user.state || 'AP'}` : 'Nellore, AP')
       .then(setWeather)
-      .catch(() => null);
+      .catch(() => setWeatherFailed(true));
   }, [user?.districtName, user?.state]);
 
   useEffect(() => {
@@ -62,6 +64,7 @@ export function HomePage() {
     <div className="stack" style={{ gap: 20 }}>
       {/* Mobile-visible live search */}
       <form
+        className="mobile-only-search"
         onSubmit={(e: React.FormEvent) => {
           e.preventDefault();
           if (query.trim()) navigate(`/store?q=${encodeURIComponent(query.trim())}`);
@@ -154,7 +157,11 @@ export function HomePage() {
             {weather ? `${weather.temperatureC}°C` : '—'}
           </div>
           <div style={{ color: '#dcfce7', fontSize: '0.9rem', marginBottom: 10 }}>
-            {weather ? (lang === 'te' ? weather.conditionTe : weather.condition) : t('Loading forecast...', 'వాతావరణం లోడ్ అవుతోంది...')}
+            {weather
+              ? (lang === 'te' ? weather.conditionTe : weather.condition)
+              : weatherFailed
+              ? t('Forecast unavailable', 'వాతావరణ సమాచారం అందుబాటులో లేదు')
+              : t('Loading forecast...', 'వాతావరణం లోడ్ అవుతోంది...')}
             {weather?.location ? ` • ${weather.location}` : ''}
           </div>
           <div className="row" style={{ gap: 16, fontSize: '0.84rem', color: '#fef3c7' }}>

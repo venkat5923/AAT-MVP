@@ -127,6 +127,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   position: relative;
 }
 
+.mobile-only-search {
+  display: block;
+}
+@media (min-width: 1024px) {
+  .mobile-only-search {
+    display: none;
+  }
+}
+
 .top-search-input {
   width: 100%;
   min-height: 44px;

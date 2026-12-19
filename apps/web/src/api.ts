@@ -113,10 +113,16 @@ async function request<T = any>(path: string, options: RequestInit = {}, retry =
 }
 
 export const api = {
-  // Health (root /health, NOT /api/v1/health)
+  // Health (derived from API_BASE origin so deployed VITE_API_BASE_URL works cleanly)
   async health(): Promise<{ status: string; database: string }> {
-    const res = await fetch('/health');
-    if (!res.ok) throw new ApiError(res.status, 'HEALTH_DOWN', 'API health check failed');
+    const healthUrl = /^https?:\/\//i.test(API_BASE)
+      ? `${API_BASE.replace(/\/api\/v1\/?$/, '')}/health`
+      : '/health';
+    const res = await fetch(healthUrl);
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      throw new ApiError(res.status, 'HEALTH_DOWN', 'API health check failed');
+    }
     return res.json();
   },
 

@@ -284,10 +284,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="alert alert-warn" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none' }} role="alert">
             <WifiOff size={18} aria-hidden="true" />
             <span>
-              {t(
-                'Backend API is temporarily unreachable. Please ensure the server on port 4000 is running.',
-                'సర్వర్ తాత్కాలికంగా అందుబాటులో లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.'
-              )}
+              {typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+                ? t(
+                    'Backend API is temporarily unreachable. Please ensure the server on port 4000 is running.',
+                    'సర్వర్ తాత్కాలికంగా అందుబాటులో లేదు. దయచేసి పోర్ట్ 4000 సర్వర్ నడుస్తోందో తనిఖీ చేయండి.'
+                  )
+                : t(
+                    'Backend API is not connected on this deployment. Set VITE_API_BASE_URL to your deployed backend server URL.',
+                    'ఈ డిప్లాయ్‌మెంట్‌కు బ్యాకెండ్ API కనెక్ట్ కాలేదు. VITE_API_BASE_URL సెట్టింగ్ తనిఖీ చేయండి.'
+                  )}
             </span>
           </div>
         )}
